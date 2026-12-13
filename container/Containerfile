@@ -1,0 +1,57 @@
+# Satisfactory dedicated server image.
+#
+#   podman build --target steamcmd -t localhost/satisfactorytui/steamcmd container/
+#   podman build --target ficsit   -t localhost/satisfactorytui/ficsit-cli container/
+#   podman build --target server --build-arg BRANCH=public --build-arg BUILD_ID=<id> \
+#                -t localhost/satisfactorytui/satisfactory:public-<id> container/
+#
+# Debian only (glibc, amd64). Same layout as AvorionTUI's Containerfile.
+
+# ---- steamcmd helper --------------------------------------------------------
+FROM docker.io/library/debian:stable-slim AS steamcmd
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl lib32gcc-s1 \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /opt/steamcmd \
+ && curl -fsSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz | tar -xz -C /opt/steamcmd \
+ && /opt/steamcmd/steamcmd.sh +quit
+ENTRYPOINT ["/opt/steamcmd/steamcmd.sh"]
+
+# ---- ficsit-cli helper (mods) -----------------------------------------------
+FROM docker.io/library/debian:stable-slim AS ficsit
+# PLAN (phase 5): download a pinned ficsit-cli release (github.com/satisfactorymodding/ficsit-cli)
+#       and check its sha256 (pinned in this file, updated by hand)
+ENTRYPOINT ["/usr/local/bin/ficsit"]
+
+# ---- download the game ---------------------------------------------------------
+FROM steamcmd AS download
+ARG BRANCH=public
+ARG BUILD_ID
+RUN test -n "$BUILD_ID" || { echo "BUILD_ID build argument is required" >&2; exit 1; }
+RUN /opt/steamcmd/steamcmd.sh +force_install_dir /opt/satisfactory +login anonymous \
+      +app_update 1690800 -beta "$BRANCH" validate +quit \
+ && got="$(sed -n 's/^[[:space:]]*"buildid"[[:space:]]*"\([0-9]*\)".*/\1/p' \
+      /opt/satisfactory/steamapps/appmanifest_1690800.acf | head -n1)" \
+ && [ "$got" = "$BUILD_ID" ] \
+    || { echo "downloaded build '$got' but expected '$BUILD_ID' (Steam updated meanwhile?)" >&2; exit 1; } \
+ && rm -rf /opt/satisfactory/steamapps/downloading /opt/satisfactory/steamapps/temp
+
+# ---- runtime -------------------------------------------------------------------
+FROM docker.io/library/debian:stable-slim AS server
+ARG BRANCH
+ARG BUILD_ID
+LABEL org.satisfactorytui.managed=true org.satisfactorytui.branch=$BRANCH org.satisfactorytui.build=$BUILD_ID
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates tini \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=download /opt/satisfactory /opt/satisfactory
+# FactoryGame/Mods stays an empty mount point for the mods volume
+RUN mkdir -p /opt/satisfactory/FactoryGame/Mods /satisfactory \
+ && chmod 0777 /satisfactory
+# Smoke test: files are there. A real start needs a running network and 8+ GB, so it
+# happens on first start (VERIFY: a flag that makes the server binary exit on its own).
+RUN test -x /opt/satisfactory/FactoryServer.sh \
+ && test -f /opt/satisfactory/FactoryGame/Binaries/Linux/FactoryServer-Linux-Shipping
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+EXPOSE 7777/udp 7777/tcp 8888/tcp
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]
