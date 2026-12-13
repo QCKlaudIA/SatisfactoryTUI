@@ -195,7 +195,7 @@ def test_new_game_and_console(fake, pinned):
     assert used in [n for n, _ in api.STARTING_LOCATIONS]
     assert fake.requests[-1]["doc"]["data"] == {"NewGameData": {
         "SessionName": "Fresh Start", "MapName": api.DEFAULT_MAP_NAME, "StartingLocation": used, "bSkipOnboarding": True, "SkipOnboarding": True,
-        "AdvancedGameSettings": {}, "CustomOptionsOnlyForModding": {}}}
+        "AdvancedGameSettings": {}, "GameModeSettings": {}, "CustomOptionsOnlyForModding": {}}}
     fake.responses["RunCommand"] = (200, {"data": {"CommandResult": "ok\n"}}, {})
     assert api.run_command(pinned, " server.x ") == "ok\n"
     with pytest.raises(ValueError):
@@ -279,3 +279,31 @@ def test_error_shows_request_response_and_hides_secrets(fake, pinned, caplog):
 def test_redact():
     assert api.redact({"a": {"AdminPassword": "x", "n": [{"password": "y", "k": 1}]}}) == \
         {"a": {"AdminPassword": "***", "n": [{"password": "***", "k": 1}]}}
+
+
+def test_new_game_adds_fields_the_server_asks_for(fake, pinned):
+    fake.responses["CreateNewGame"] = (400, {"errorCode": "bad_request", "errorMessage": 'missing value "FutureThing"'}, {})
+    original = fake.responses
+
+    # first call fails, then the fake accepts: flip the response after the first request
+    class Flip(dict):
+        def get(self, key, default=None):
+            value = dict.get(self, key, default)
+            if key == "CreateNewGame" and any(r["doc"].get("function") == "CreateNewGame" for r in fake.requests[:-1]):
+                return (200, {"data": {}}, {})
+            return value
+    fake.responses = Flip(original)
+    api.create_new_game(pinned, "Retry")
+    calls = [r["doc"]["data"]["NewGameData"] for r in fake.requests if r["doc"].get("function") == "CreateNewGame"]
+    assert len(calls) == 2 and "FutureThing" not in calls[0] and calls[1]["FutureThing"] == {}
+
+
+def test_new_game_gives_up_on_repeated_or_other_errors(fake, pinned):
+    fake.responses["CreateNewGame"] = (400, {"errorCode": "bad_request", "errorMessage": 'missing value "GameModeSettings"'}, {})
+    with pytest.raises(api.ApiError, match="GameModeSettings"):          # already sent: no endless loop
+        api.create_new_game(pinned, "X")
+    n = len([r for r in fake.requests if r["doc"].get("function") == "CreateNewGame"])
+    assert n == 1
+    fake.responses["CreateNewGame"] = (400, {"errorCode": "bad_request", "errorMessage": "something else"}, {})
+    with pytest.raises(api.ApiError, match="something else"):
+        api.create_new_game(pinned, "X")

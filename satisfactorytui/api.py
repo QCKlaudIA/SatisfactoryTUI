@@ -45,6 +45,8 @@ from .config import Settings
 log = logging.getLogger(__name__)
 
 API_PATH = "/api/v1"
+MAX_MISSING_FIELD_RETRIES = 4
+_MISSING_FIELD_RE = re.compile(r'missing (?:value|parameter|field|property)\D{0,12}"([A-Za-z_][A-Za-z0-9_]*)"', re.I)
 _SECRET_KEYS = {"password", "adminpassword", "authenticationtoken", "token"}
 
 # Starting areas of the base map (display name used as the API value; VERIFY the exact strings
@@ -506,10 +508,24 @@ def create_new_game(settings: Settings, session_name: str, starting_location: st
         "bSkipOnboarding": bool(skip_onboarding),
         "SkipOnboarding": bool(skip_onboarding),
         "AdvancedGameSettings": {},
+        "GameModeSettings": {},           # added with the 1.2 game modes; not in the public docs
         "CustomOptionsOnlyForModding": {},
     }
-    client(settings, timeout=120).call("CreateNewGame", {"NewGameData": new_game})
-    return location
+    api = client(settings, timeout=120)
+    for _ in range(MAX_MISSING_FIELD_RETRIES + 1):
+        try:
+            api.call("CreateNewGame", {"NewGameData": new_game})
+            return location
+        except ApiError as exc:
+            # The struct has fields newer than the public docs. The server names them one at a time
+            # ('missing value "X"'): add each as an empty map and try again, so a new game-version
+            # field does not need a new release of this tool.
+            m = _MISSING_FIELD_RE.search(str(exc))
+            if not m or m.group(1) in new_game or len(new_game) >= 16:
+                raise
+            log.warning("CreateNewGame: the server wants the field %s; retrying with an empty map", m.group(1))
+            new_game[m.group(1)] = {}
+    raise ApiError("CreateNewGame: the server keeps asking for more fields; see the app log")
 
 
 def enumerate_sessions(settings: Settings) -> list[SaveInfo]:
