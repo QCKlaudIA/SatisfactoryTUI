@@ -28,13 +28,24 @@ FROM steamcmd AS download
 ARG BRANCH=public
 ARG BUILD_ID
 RUN test -n "$BUILD_ID" || { echo "BUILD_ID build argument is required" >&2; exit 1; }
-RUN /opt/steamcmd/steamcmd.sh +force_install_dir /opt/satisfactory +login anonymous \
-      +app_update 1690800 -beta "$BRANCH" validate +quit \
- && got="$(sed -n 's/^[[:space:]]*"buildid"[[:space:]]*"\([0-9]*\)".*/\1/p' \
-      /opt/satisfactory/steamapps/appmanifest_1690800.acf | head -n1)" \
- && [ "$got" = "$BUILD_ID" ] \
-    || { echo "downloaded build '$got' but expected '$BUILD_ID' (Steam updated meanwhile?)" >&2; exit 1; } \
- && rm -rf /opt/satisfactory/steamapps/downloading /opt/satisfactory/steamapps/temp
+# "Missing configuration" from app_update usually means SteamCMD had no app info yet (or a
+# transient failure), so: refresh app info first, retry, and treat any failed command as an error.
+# The default branch is installed without -beta, as in the official instructions.
+RUN set -eu; \
+    beta=""; [ "$BRANCH" = "public" ] || beta="-beta $BRANCH"; \
+    for attempt in 1 2 3; do \
+        /opt/steamcmd/steamcmd.sh +@ShutdownOnFailedCommand 1 +@NoPromptForPassword 1 \
+            +@sSteamCmdForcePlatformType linux +force_install_dir /opt/satisfactory \
+            +login anonymous +app_info_update 1 +app_update 1690800 $beta validate +quit && break; \
+        echo "steamcmd attempt $attempt failed" >&2; \
+        if [ "$attempt" = 3 ]; then cat /root/Steam/logs/*.txt 2>/dev/null | tail -n 40 >&2 || true; exit 1; fi; \
+        sleep 10; \
+    done; \
+    got="$(sed -n 's/^[[:space:]]*"buildid"[[:space:]]*"\([0-9]*\)".*/\1/p' \
+        /opt/satisfactory/steamapps/appmanifest_1690800.acf | head -n1)"; \
+    [ "$got" = "$BUILD_ID" ] \
+        || { echo "downloaded build '$got' but expected '$BUILD_ID' (Steam updated meanwhile?)" >&2; exit 1; }; \
+    rm -rf /opt/satisfactory/steamapps/downloading /opt/satisfactory/steamapps/temp
 
 # ---- runtime -------------------------------------------------------------------
 FROM docker.io/library/debian:stable-slim AS server
