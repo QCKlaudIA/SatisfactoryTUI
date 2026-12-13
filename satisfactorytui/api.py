@@ -50,10 +50,10 @@ _SECRET_KEYS = {"password", "adminpassword", "authenticationtoken", "token"}
 # Starting areas of the base map (display name used as the API value; VERIFY the exact strings
 # the server accepts, the docs list no allowed values). RANDOM_LOCATION is resolved in Python.
 RANDOM_LOCATION = "random"
-# Package path of the base map. The server insists on MapName (leaving it out gives "missing
-# MapName"), so every NewGameData field is always sent. VERIFY the value on a real server; the
-# server ships its own docs: /opt/satisfactory/CommunityResources/DedicatedServerAPIDocs.md in the image.
-DEFAULT_MAP_NAME = "/Game/FactoryGame/Map/GameLevel01/Persistent_Level"
+# MapName must be present (leaving the key out gives "missing MapName"). An empty string means
+# "the default level": the community OpenAPI sample (satisfactory-oas) sends "" for it, and a
+# guessed package path would fail if wrong. VERIFY; if the server wants a path, set it here.
+DEFAULT_MAP_NAME = ""
 STARTING_LOCATIONS: tuple[tuple[str, str], ...] = (
     ("Grass Fields", "Ideal for first-time pioneers"),
     ("Rocky Desert", "Suitable for first-time pioneers"),
