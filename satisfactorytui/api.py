@@ -435,12 +435,25 @@ def load_game(settings: Settings, save_name: str, enable_advanced: bool = False)
 
 
 def create_new_game(settings: Settings, session_name: str, starting_location: str = "",
-                    skip_onboarding: bool = False) -> None:
+                    skip_onboarding: bool = True) -> None:
+    """CreateNewGame: creates the session and loads it (the API is unavailable while the map loads).
+
+    The server's struct importer rejected a minimal NewGameData ("unable to import json object
+    into FGServerNewGame property NewGameData"), so the complete documented structure is sent:
+    all fields, empty maps included. MapName is left out on purpose (not specified = default
+    level; an empty string might be read as a path). The skip flag is sent under both names
+    because the docs say the key must be 'bSkipOnboarding' while the field is listed as
+    'SkipOnboarding'. VERIFY on a real server which of these the importer needs."""
     if not config.is_valid_session_name(session_name):
         raise ValueError(f"invalid session name {session_name!r}")
-    new_game: dict[str, Any] = {"SessionName": session_name, "bSkipOnboarding": bool(skip_onboarding)}
-    if starting_location:
-        new_game["StartingLocation"] = starting_location
+    new_game: dict[str, Any] = {
+        "SessionName": session_name,
+        "StartingLocation": starting_location,
+        "bSkipOnboarding": bool(skip_onboarding),
+        "SkipOnboarding": bool(skip_onboarding),
+        "AdvancedGameSettings": {},
+        "CustomOptionsOnlyForModding": {},
+    }
     client(settings, timeout=120).call("CreateNewGame", {"NewGameData": new_game})
 
 

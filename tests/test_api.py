@@ -191,7 +191,9 @@ def test_save_names_are_validated(pinned, name):
 
 def test_new_game_and_console(fake, pinned):
     api.create_new_game(pinned, "Fresh Start", skip_onboarding=True)
-    assert fake.requests[-1]["doc"]["data"] == {"NewGameData": {"SessionName": "Fresh Start", "bSkipOnboarding": True}}
+    assert fake.requests[-1]["doc"]["data"] == {"NewGameData": {
+        "SessionName": "Fresh Start", "StartingLocation": "", "bSkipOnboarding": True, "SkipOnboarding": True,
+        "AdvancedGameSettings": {}, "CustomOptionsOnlyForModding": {}}}
     fake.responses["RunCommand"] = (200, {"data": {"CommandResult": "ok\n"}}, {})
     assert api.run_command(pinned, " server.x ") == "ok\n"
     with pytest.raises(ValueError):
