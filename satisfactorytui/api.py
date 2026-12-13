@@ -236,13 +236,21 @@ class ApiClient:
 
     def _connect(self) -> http.client.HTTPSConnection:
         pinned = _read_pinned_der(self.cert_file) if self.cert_file else None
-        conn = http.client.HTTPSConnection("127.0.0.1", self.port, timeout=self.timeout,
-                                           context=_unverified_context())
-        try:
-            conn.connect()
-        except (OSError, ssl.SSLError) as exc:
-            conn.close()
-            raise ApiError(f"cannot reach the server on port {self.port}: {exc}") from exc
+        conn = None
+        # The server can be slow to answer the TLS handshake (right after start, during a save or a
+        # busy tick): retry once on a timeout before giving up.
+        for attempt in (1, 2):
+            conn = http.client.HTTPSConnection("127.0.0.1", self.port, timeout=self.timeout,
+                                               context=_unverified_context())
+            try:
+                conn.connect()
+                break
+            except (OSError, ssl.SSLError) as exc:
+                conn.close()
+                if attempt == 1 and "timed out" in str(exc):
+                    log.warning("API connect on port %s timed out after %ss; retrying once", self.port, self.timeout)
+                    continue
+                raise ApiError(f"cannot reach the server on port {self.port}: {exc}") from exc
         if pinned is not None:
             der = conn.sock.getpeercert(binary_form=True) if conn.sock else None
             if der != pinned:
@@ -373,7 +381,7 @@ class ApiClient:
                     pass
 
 
-def client(settings: Settings, timeout: float = 10.0) -> ApiClient:
+def client(settings: Settings, timeout: float = 30.0) -> ApiClient:
     """Pinned, authenticated client for the configured port."""
     return ApiClient(settings.port, settings.api_token, config.API_CERT_FILE, timeout)
 
