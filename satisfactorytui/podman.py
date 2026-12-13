@@ -104,6 +104,7 @@ def build_image(image_name: str, build: BuildInfo, force: bool = False) -> Itera
     if free < MIN_FREE_GB:
         raise system.CommandError(f"only {free:.1f} GB free under /var/lib/containers; "
                                   f"the image build needs about {MIN_FREE_GB:.0f} GB")
+    yield f"Build files: {build_context() / 'Containerfile'}"
     yield f"Building {ref} (downloads the server from Steam, about 8 GB)"
     cmd = ["podman", "build", "--pull=newer", "--target", "server",
            "--build-arg", f"BRANCH={build.branch}", "--build-arg", f"BUILD_ID={build.build_id}",
