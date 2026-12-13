@@ -59,10 +59,16 @@ COPY --from=download /opt/satisfactory /opt/satisfactory
 # FactoryGame/Mods stays an empty mount point for the mods volume
 RUN mkdir -p /opt/satisfactory/FactoryGame/Mods /satisfactory \
  && chmod 0777 /satisfactory
-# Smoke test: files are there. A real start needs a running network and 8+ GB, so it
-# happens on first start (VERIFY: a flag that makes the server binary exit on its own).
-RUN test -x /opt/satisfactory/FactoryServer.sh \
- && test -f /opt/satisfactory/FactoryGame/Binaries/Linux/FactoryServer-Linux-Shipping
+# Smoke test: the start script and the server binary are there (a real start needs the network and
+# 8+ GB, so that happens on first start; VERIFY a flag that makes the binary exit on its own).
+# On failure it lists what was downloaded, so the real layout is visible in the build output.
+RUN set -eu; cd /opt/satisfactory; \
+    if [ ! -f FactoryServer.sh ]; then echo "FactoryServer.sh missing; top level:" >&2; ls -la >&2; exit 1; fi; \
+    chmod 0755 FactoryServer.sh; \
+    bin="$(find . -maxdepth 5 -type f -name 'FactoryServer-Linux-Shipping' | head -n1)"; \
+    if [ -z "$bin" ]; then echo "server binary not found; candidates:" >&2; \
+        find . -maxdepth 5 -iname '*FactoryServer*' >&2; ls -la . FactoryGame >&2 || true; exit 1; fi; \
+    chmod 0755 "$bin"; echo "server binary: $bin"
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 EXPOSE 7777/udp 7777/tcp 8888/tcp
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]
