@@ -251,3 +251,31 @@ def test_random_starting_location_is_picked_in_python(fake, pinned):
     assert fake.requests[-1]["doc"]["data"]["NewGameData"]["StartingLocation"] in names
     with pytest.raises(ValueError):
         api.create_new_game(pinned, "C", "Atlantis")
+
+
+def test_error_shows_request_response_and_hides_secrets(fake, pinned, caplog):
+    fake.responses["CreateNewGame"] = (400, {"errorCode": "bad_request",
+                                              "errorMessage": "unable to import json object into FGServerNewGame",
+                                              "errorData": {"property": "NewGameData"}}, {})
+    with caplog.at_level("WARNING", logger="satisfactorytui.api"):
+        with pytest.raises(api.ApiError) as exc:
+            api.create_new_game(pinned, "Fresh", "Rocky Desert")
+    text = str(exc.value)
+    assert "CreateNewGame: unable to import json object" in text and "bad_request, HTTP 400" in text
+    assert '"property": "NewGameData"' in text                      # errorData
+    assert '"SessionName": "Fresh"' in text and '"StartingLocation": "Rocky Desert"' in text   # what we sent
+    assert "response (HTTP 400)" in text and exc.value.status == 400
+    assert "SessionName" in exc.value.detail and "SessionName" in caplog.text
+    # secrets never appear in output or logs
+    fake.responses["PasswordLogin"] = (400, {"errorCode": "wrong_password"}, {})
+    with caplog.at_level("WARNING", logger="satisfactorytui.api"):
+        with pytest.raises(api.ApiError) as exc2:
+            api.password_login(pinned, "hunter2-secret")
+    assert "hunter2-secret" not in str(exc2.value) and "hunter2-secret" not in caplog.text
+    assert "secret-token" not in str(exc2.value) and "secret-token" not in caplog.text
+    assert '"Password": "***"' in str(exc2.value)
+
+
+def test_redact():
+    assert api.redact({"a": {"AdminPassword": "x", "n": [{"password": "y", "k": 1}]}}) == \
+        {"a": {"AdminPassword": "***", "n": [{"password": "***", "k": 1}]}}

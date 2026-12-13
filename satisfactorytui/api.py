@@ -26,6 +26,7 @@ requests use the documented PascalCase. VERIFY against a real server.
 import hashlib
 import http.client
 import json
+import logging
 import os
 import random
 import re
@@ -41,7 +42,10 @@ from typing import Any
 from . import config
 from .config import Settings
 
+log = logging.getLogger(__name__)
+
 API_PATH = "/api/v1"
+_SECRET_KEYS = {"password", "adminpassword", "authenticationtoken", "token"}
 
 # Starting areas of the base map (display name used as the API value; VERIFY the exact strings
 # the server accepts, the docs list no allowed values). RANDOM_LOCATION is resolved in Python.
@@ -67,9 +71,11 @@ _CHUNK = 64 * 1024
 
 class ApiError(RuntimeError):
     """errorCode/errorMessage from the server, or a transport problem."""
-    def __init__(self, message: str, code: str = ""):
+    def __init__(self, message: str, code: str = "", status: int = 0, detail: str = ""):
         super().__init__(message)
         self.code = code
+        self.status = status          # HTTP status, 0 for transport problems
+        self.detail = detail          # request and raw response (secrets removed), also in the app log
 
 
 class CertificateChanged(ApiError):
@@ -119,6 +125,15 @@ def _as_bool(value: Any) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in ("true", "1", "yes")
     return bool(value)
+
+
+def redact(value: Any) -> Any:
+    """Copy of a request payload without passwords and tokens (for error output and logs)."""
+    if isinstance(value, dict):
+        return {k: "***" if str(k).lower() in _SECRET_KEYS else redact(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact(v) for v in value]
+    return value
 
 
 def fingerprint(der: bytes) -> str:
@@ -237,17 +252,27 @@ class ApiClient:
             headers["Authorization"] = f"Bearer {self._token}"
         return headers
 
-    @staticmethod
-    def _raise_for(status: int, body: bytes) -> None:
+    def _raise_for(self, status: int, body: bytes, function: str = "", data: dict | None = None) -> None:
+        """Turn an error response into an ApiError that shows everything the server said, and what we sent."""
+        text = body.decode("utf-8", "replace").strip()
         try:
-            doc = json.loads(body.decode("utf-8", "replace") or "{}")
+            doc = json.loads(text or "{}")
         except ValueError:
             doc = {}
         code = str(pick(doc, "errorCode", default=""))
         message = str(pick(doc, "errorMessage", default="")) or code or f"HTTP {status}"
+        error_data = pick(doc, "errorData")
+        request = json.dumps({"function": function, "data": redact(data or {})}, ensure_ascii=False)
+        detail = f"request: {request}\nresponse (HTTP {status}): {text[:1500] or '(empty)'}"
+        log.warning("API call %s failed: %s [%s, HTTP %s]\n%s", function or "?", message, code, status, detail)
+        full = f"{function + ': ' if function else ''}{message}"
+        full += f" [{code or 'no error code'}, HTTP {status}]"
+        if error_data:
+            full += f"\nserver data: {json.dumps(error_data, ensure_ascii=False)[:600]}"
+        full += f"\n{detail[:1200]}"
         if status == 401 or code in ("invalid_token", "insufficient_scope"):
-            message = f"{message} (admin token invalid or too weak: log in again with the admin password)"
-        raise ApiError(message, code or str(status))
+            full += "\n(admin token invalid or too weak: log in again with the admin password)"
+        raise ApiError(full, code or str(status), status, detail)
 
     def _request(self, body: bytes | Iterator[bytes], content_type: str, length: int | None = None
                  ) -> tuple[http.client.HTTPSConnection, http.client.HTTPResponse]:
@@ -273,7 +298,7 @@ class ApiClient:
         finally:
             conn.close()
         if resp.status >= 400:
-            self._raise_for(resp.status, body)
+            self._raise_for(resp.status, body, function, data)
         if not body.strip():
             return {}
         try:
@@ -281,7 +306,7 @@ class ApiClient:
         except ValueError as exc:
             raise ApiError("the server sent a response that is not JSON") from exc
         if isinstance(doc, dict) and pick(doc, "errorCode"):
-            self._raise_for(resp.status, body)
+            self._raise_for(resp.status, body, function, data)
         result = pick(doc, "data", default={})
         return result if isinstance(result, dict) else {}
 
@@ -312,7 +337,7 @@ class ApiClient:
         finally:
             conn.close()
         if resp.status >= 400:
-            self._raise_for(resp.status, payload)
+            self._raise_for(resp.status, payload, function, data)
         return {}
 
     def download(self, function: str, data: dict, dest: Path) -> Path:
@@ -323,7 +348,7 @@ class ApiClient:
         tmp = None
         try:
             if resp.status >= 400 or "attachment" not in (resp.getheader("Content-Disposition") or "").lower():
-                self._raise_for(resp.status if resp.status >= 400 else 500, resp.read())
+                self._raise_for(resp.status if resp.status >= 400 else 500, resp.read(), function, data)
             fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.name}.", suffix=".part")
             with os.fdopen(fd, "wb") as fh:
                 while chunk := resp.read(_CHUNK):
