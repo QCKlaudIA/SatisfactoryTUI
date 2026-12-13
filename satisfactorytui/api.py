@@ -50,6 +50,10 @@ _SECRET_KEYS = {"password", "adminpassword", "authenticationtoken", "token"}
 # Starting areas of the base map (display name used as the API value; VERIFY the exact strings
 # the server accepts, the docs list no allowed values). RANDOM_LOCATION is resolved in Python.
 RANDOM_LOCATION = "random"
+# Package path of the base map. The server insists on MapName (leaving it out gives "missing
+# MapName"), so every NewGameData field is always sent. VERIFY the value on a real server; the
+# server ships its own docs: /opt/satisfactory/CommunityResources/DedicatedServerAPIDocs.md in the image.
+DEFAULT_MAP_NAME = "/Game/FactoryGame/Map/GameLevel01/Persistent_Level"
 STARTING_LOCATIONS: tuple[tuple[str, str], ...] = (
     ("Grass Fields", "Ideal for first-time pioneers"),
     ("Rocky Desert", "Suitable for first-time pioneers"),
@@ -486,10 +490,10 @@ def create_new_game(settings: Settings, session_name: str, starting_location: st
 
     The server's struct importer rejected a minimal NewGameData ("unable to import json object
     into FGServerNewGame property NewGameData"), so the complete documented structure is sent:
-    all fields, empty maps included. The starting area is always sent explicitly: "random" (or
+    every documented field, empty maps included (the server treats missing fields as errors, so
+    nothing is left out in the hope of a default). The starting area is always sent explicitly: "random" (or
     empty) is replaced by a random pick from STARTING_LOCATIONS here, not left to the server.
-    Returns the area that was used. MapName is left out on purpose (not specified = default
-    level; an empty string might be read as a path). The skip flag is sent under both names
+    Returns the area that was used. The skip flag is sent under both names
     because the docs say the key must be 'bSkipOnboarding' while the field is listed as
     'SkipOnboarding'. VERIFY on a real server which of these the importer needs."""
     if not config.is_valid_session_name(session_name):
@@ -497,6 +501,7 @@ def create_new_game(settings: Settings, session_name: str, starting_location: st
     location = resolve_starting_location(starting_location, rng)
     new_game: dict[str, Any] = {
         "SessionName": session_name,
+        "MapName": DEFAULT_MAP_NAME,
         "StartingLocation": location,
         "bSkipOnboarding": bool(skip_onboarding),
         "SkipOnboarding": bool(skip_onboarding),

@@ -194,7 +194,7 @@ def test_new_game_and_console(fake, pinned):
     used = api.create_new_game(pinned, "Fresh Start", skip_onboarding=True, rng=random.Random(1))
     assert used in [n for n, _ in api.STARTING_LOCATIONS]
     assert fake.requests[-1]["doc"]["data"] == {"NewGameData": {
-        "SessionName": "Fresh Start", "StartingLocation": used, "bSkipOnboarding": True, "SkipOnboarding": True,
+        "SessionName": "Fresh Start", "MapName": api.DEFAULT_MAP_NAME, "StartingLocation": used, "bSkipOnboarding": True, "SkipOnboarding": True,
         "AdvancedGameSettings": {}, "CustomOptionsOnlyForModding": {}}}
     fake.responses["RunCommand"] = (200, {"data": {"CommandResult": "ok\n"}}, {})
     assert api.run_command(pinned, " server.x ") == "ok\n"
