@@ -171,3 +171,28 @@ def test_set_password_cli(settings, user, env, monkeypatch):
     args = cli._build_parser().parse_args(["set-password", "client"])
     cli._cmd_set_password(settings, user, args)
     assert got == {"pw": "client-pw"}
+
+
+def test_new_game_asks_for_starting_area(settings, user, env, monkeypatch):
+    _patch(monkeypatch)
+    seen = {}
+    monkeypatch.setattr(ops, "new_game", lambda s, u, session, loc: seen.update(session=session, loc=loc) or iter([]))
+
+    async def body(app, pilot):
+        await pilot.press("w")
+        await pilot.pause(0.3)
+        app.screen.query_one("#newgame").press()
+        await pilot.pause()
+        app.screen.query_one("#value").value = "Fresh"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert type(app.screen).__name__ == "ChoiceDialog"
+        options = app.screen.query_one("#choices")
+        assert options.option_count == 5 and options.highlighted == 0        # random first and preselected
+        await pilot.press("down", "down", "enter")                           # Rocky Desert
+        await pilot.pause()
+        app.screen.query_one("#yes").press()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert seen == {"session": "Fresh", "loc": "Rocky Desert"}
+    _run(lambda: tui_app.SatisfactoryTUI(settings, user), body)

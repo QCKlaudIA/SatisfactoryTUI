@@ -7,7 +7,7 @@ from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, Label, RichLog
+from textual.widgets import Button, Input, Label, OptionList, RichLog
 
 _DIALOG_CSS = """
 {cls} { align: center middle; }
@@ -89,6 +89,45 @@ class InputDialog(ModalScreen["str | None"]):
                 self.query_one("#error", Label).update(problem)
                 return
         self.dismiss(value)
+
+    @on(Button.Pressed, "#cancel")
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class ChoiceDialog(ModalScreen["str | None"]):
+    """Pick one entry from a list (Enter or click); Cancel/Escape returns None."""
+
+    DEFAULT_CSS = _DIALOG_CSS.replace("{cls}", "ChoiceDialog") + """
+ChoiceDialog OptionList { height: auto; max-height: 20; margin-top: 1; }
+"""
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, prompt: str, choices: list[tuple[str, str]], selected: str | None = None):
+        """choices: (value, label) pairs; `selected` is the value highlighted first."""
+        super().__init__()
+        self._prompt, self._choices, self._selected = prompt, choices, selected
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Label(self._prompt)
+            yield OptionList(*(label for _, label in self._choices), id="choices")
+            with Horizontal():
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self) -> None:
+        options = self.query_one("#choices", OptionList)
+        for i, (value, _) in enumerate(self._choices):
+            if value == self._selected:
+                options.highlighted = i
+                break
+        else:
+            options.highlighted = 0
+        options.focus()
+
+    @on(OptionList.OptionSelected, "#choices")
+    def _picked(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(self._choices[event.option_index][0])
 
     @on(Button.Pressed, "#cancel")
     def action_cancel(self) -> None:

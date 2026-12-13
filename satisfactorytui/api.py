@@ -27,6 +27,7 @@ import hashlib
 import http.client
 import json
 import os
+import random
 import re
 import socket
 import ssl
@@ -41,6 +42,26 @@ from . import config
 from .config import Settings
 
 API_PATH = "/api/v1"
+
+# Starting areas of the base map (display name used as the API value; VERIFY the exact strings
+# the server accepts, the docs list no allowed values). RANDOM_LOCATION is resolved in Python.
+RANDOM_LOCATION = "random"
+STARTING_LOCATIONS: tuple[tuple[str, str], ...] = (
+    ("Grass Fields", "Ideal for first-time pioneers"),
+    ("Rocky Desert", "Suitable for first-time pioneers"),
+    ("Northern Forest", "Good for more experienced pioneers"),
+    ("Dune Desert", "Recommended for advanced pioneers"),
+)
+
+
+def resolve_starting_location(choice: str, rng: random.Random | None = None) -> str:
+    """'' or 'random' -> one of the known areas picked here; a known name is kept as is."""
+    names = [name for name, _ in STARTING_LOCATIONS]
+    if choice in ("", RANDOM_LOCATION):
+        return (rng or random.SystemRandom()).choice(names)
+    if choice not in names:
+        raise ValueError(f"unknown starting location {choice!r}")
+    return choice
 _CHUNK = 64 * 1024
 
 
@@ -434,27 +455,31 @@ def load_game(settings: Settings, save_name: str, enable_advanced: bool = False)
                                                     "EnableAdvancedGameSettings": bool(enable_advanced)})
 
 
-def create_new_game(settings: Settings, session_name: str, starting_location: str = "",
-                    skip_onboarding: bool = True) -> None:
+def create_new_game(settings: Settings, session_name: str, starting_location: str = RANDOM_LOCATION,
+                    skip_onboarding: bool = True, rng: random.Random | None = None) -> str:
     """CreateNewGame: creates the session and loads it (the API is unavailable while the map loads).
 
     The server's struct importer rejected a minimal NewGameData ("unable to import json object
     into FGServerNewGame property NewGameData"), so the complete documented structure is sent:
-    all fields, empty maps included. MapName is left out on purpose (not specified = default
+    all fields, empty maps included. The starting area is always sent explicitly: "random" (or
+    empty) is replaced by a random pick from STARTING_LOCATIONS here, not left to the server.
+    Returns the area that was used. MapName is left out on purpose (not specified = default
     level; an empty string might be read as a path). The skip flag is sent under both names
     because the docs say the key must be 'bSkipOnboarding' while the field is listed as
     'SkipOnboarding'. VERIFY on a real server which of these the importer needs."""
     if not config.is_valid_session_name(session_name):
         raise ValueError(f"invalid session name {session_name!r}")
+    location = resolve_starting_location(starting_location, rng)
     new_game: dict[str, Any] = {
         "SessionName": session_name,
-        "StartingLocation": starting_location,
+        "StartingLocation": location,
         "bSkipOnboarding": bool(skip_onboarding),
         "SkipOnboarding": bool(skip_onboarding),
         "AdvancedGameSettings": {},
         "CustomOptionsOnlyForModding": {},
     }
     client(settings, timeout=120).call("CreateNewGame", {"NewGameData": new_game})
+    return location
 
 
 def enumerate_sessions(settings: Settings) -> list[SaveInfo]:

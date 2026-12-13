@@ -111,7 +111,14 @@ def _cmd_install(settings: Settings, user: InvokingUser, args) -> None:
     password = _prompt("Admin password (hidden, min 8 characters): ", hidden=True)
     if password != _prompt("Repeat admin password: ", hidden=True):
         raise ValueError("the passwords differ")
-    _print_lines(installer.install(settings, user, name, password))
+    print("Starting area for the new world:")
+    for i, (area, text) in enumerate(api.STARTING_LOCATIONS, 1):
+        print(f"  {i}  {area} - {text}")
+    pick = _prompt("Number, or Enter for a random one: ")
+    if pick and not (pick.isdigit() and 1 <= int(pick) <= len(api.STARTING_LOCATIONS)):
+        raise ValueError("pick one of the listed numbers")
+    location = api.STARTING_LOCATIONS[int(pick) - 1][0] if pick else api.RANDOM_LOCATION
+    _print_lines(installer.install(settings, user, name, password, starting_location=location))
 
 
 def _cmd_update(settings: Settings, user: InvokingUser, args) -> None:

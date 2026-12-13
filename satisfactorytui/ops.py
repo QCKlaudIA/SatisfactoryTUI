@@ -88,9 +88,9 @@ def new_game(settings: Settings, user: InvokingUser, session: str, starting_loca
         if state.is_running and state.active_session:
             backup_name = service._stop_save_name(state.active_session).replace("_stop", "_before_new_game")
             api.save_game(settings, backup_name)
-        api.create_new_game(settings, session, starting_location)
-        system.audit(user.name, "new-game", f"{session} start={starting_location or '-'}")
-        yield f"Created '{session}'"
+        used = api.create_new_game(settings, session, starting_location or api.RANDOM_LOCATION)
+        system.audit(user.name, "new-game", f"{session} start={used}")
+        yield f"Created '{session}' starting in {used}"
 
 
 def backup_saves(settings: Settings, user: InvokingUser) -> Path:

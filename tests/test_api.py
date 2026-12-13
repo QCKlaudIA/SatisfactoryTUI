@@ -190,9 +190,11 @@ def test_save_names_are_validated(pinned, name):
 
 
 def test_new_game_and_console(fake, pinned):
-    api.create_new_game(pinned, "Fresh Start", skip_onboarding=True)
+    import random
+    used = api.create_new_game(pinned, "Fresh Start", skip_onboarding=True, rng=random.Random(1))
+    assert used in [n for n, _ in api.STARTING_LOCATIONS]
     assert fake.requests[-1]["doc"]["data"] == {"NewGameData": {
-        "SessionName": "Fresh Start", "StartingLocation": "", "bSkipOnboarding": True, "SkipOnboarding": True,
+        "SessionName": "Fresh Start", "StartingLocation": used, "bSkipOnboarding": True, "SkipOnboarding": True,
         "AdvancedGameSettings": {}, "CustomOptionsOnlyForModding": {}}}
     fake.responses["RunCommand"] = (200, {"data": {"CommandResult": "ok\n"}}, {})
     assert api.run_command(pinned, " server.x ") == "ok\n"
@@ -233,3 +235,19 @@ def test_generate_api_token(fake, pinned):
     fake.responses["RunCommand"] = (200, {"data": {"CommandResult": "no token here"}}, {})
     with pytest.raises(api.ApiError):
         api.generate_api_token(pinned)
+
+
+def test_random_starting_location_is_picked_in_python(fake, pinned):
+    import random
+    names = {n for n, _ in api.STARTING_LOCATIONS}
+    assert api.resolve_starting_location("Rocky Desert") == "Rocky Desert"
+    assert api.resolve_starting_location("random", random.Random(3)) in names
+    assert {api.resolve_starting_location("", random.Random(i)) for i in range(40)} == names
+    with pytest.raises(ValueError):
+        api.resolve_starting_location("Atlantis")
+    api.create_new_game(pinned, "A", "Dune Desert")
+    assert fake.requests[-1]["doc"]["data"]["NewGameData"]["StartingLocation"] == "Dune Desert"
+    api.create_new_game(pinned, "B", "random")
+    assert fake.requests[-1]["doc"]["data"]["NewGameData"]["StartingLocation"] in names
+    with pytest.raises(ValueError):
+        api.create_new_game(pinned, "C", "Atlantis")

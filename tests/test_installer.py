@@ -25,7 +25,8 @@ def fakes(settings, env, monkeypatch):
     monkeypatch.setattr(service, "is_active", lambda s: False)
     monkeypatch.setattr(api, "fetch_and_pin_certificate", lambda port, f, replace=False: "AA:BB")
     monkeypatch.setattr(api, "enumerate_sessions", lambda s: [])
-    monkeypatch.setattr(api, "create_new_game", lambda s, name, *a, **k: calls.append(("world", name)))
+    monkeypatch.setattr(api, "create_new_game",
+                        lambda s, name, loc="random", **k: calls.append(("world", name, loc)) or "Rocky Desert")
     monkeypatch.setattr(api, "claim_server", lambda s, n, p: calls.append(("claim", n)) or "login-token")
     monkeypatch.setattr(api, "generate_api_token",
                         lambda s: calls.append(("gen", s.api_token)) or "app-token.0abc")
@@ -35,7 +36,7 @@ def fakes(settings, env, monkeypatch):
 
 def test_install_flow_stores_only_app_token(settings, user, fakes):
     out = list(installer.install(settings, user, "My Server!", "correct horse"))
-    assert fakes == ["dirs", "unit", "start", ("claim", "My Server!"), ("gen", "login-token"), ("world", "My Server")]
+    assert fakes == ["dirs", "unit", "start", ("claim", "My Server!"), ("gen", "login-token"), ("world", "My Server", "random")]
     assert settings.api_token == "app-token.0abc" and settings.installed_build == "17900000"
     assert config.load_settings(config.CONFIG_FILE).api_token == "app-token.0abc"
     text = "\n".join(out)

@@ -177,7 +177,7 @@ def _default_session(server_name: str) -> str:
 
 
 def install(settings: Settings, user: InvokingUser, server_name: str, admin_password: str,
-            session_name: str = "") -> Iterator[str]:
+            session_name: str = "", starting_location: str = api.RANDOM_LOCATION) -> Iterator[str]:
     """Prereqs -> service user -> dirs -> helper images -> resolve build -> server
     image -> unit -> start -> wait healthy -> pin certificate (show fingerprint)
     -> claim server (name + admin password) -> application token -> create the world.
@@ -191,6 +191,7 @@ def install(settings: Settings, user: InvokingUser, server_name: str, admin_pass
                          "(the API port is reachable from the internet)")
     if not config.is_valid_session_name(session_name):
         raise ValueError("session name: letters, digits, space, - and _ (max 64)")
+    api.resolve_starting_location(starting_location)         # reject typos before anything is built
     with system.operation_lock(user.name, "install"):
         _reload(settings)
         problems = config.validate_settings(settings)
@@ -231,9 +232,11 @@ def install(settings: Settings, user: InvokingUser, server_name: str, admin_pass
         settings.api_token = api.generate_api_token(dataclasses.replace(settings, api_token=login))
         config.save_settings(settings)
         yield "Stored an application token (never shown)"
-        yield f"Creating the world '{session_name}'"
-        if not any(s.session == session_name for s in api.enumerate_sessions(settings)):
-            api.create_new_game(settings, session_name)
+        if any(s.session == session_name for s in api.enumerate_sessions(settings)):
+            yield f"The world '{session_name}' exists already"
+        else:
+            yield f"Creating the world '{session_name}'"
+            yield f"Starting area: {api.create_new_game(settings, session_name, starting_location)}"
         system.audit(user.name, "install", f"build {build.build_id} branch={settings.branch} server={server_name}")
         yield "Done. Players can join once the world has loaded."
 

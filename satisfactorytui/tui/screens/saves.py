@@ -15,12 +15,15 @@ from textual.coordinate import Coordinate
 from textual.screen import Screen
 from textual.widgets import Button, DataTable, Footer, Header, Static
 
-from ... import config, ops, saves, service
+from ... import api, config, ops, saves, service
 from ..util import human_size, human_time
-from ..widgets.dialogs import ConfirmDialog, InputDialog
+from ..widgets.dialogs import ChoiceDialog, ConfirmDialog, InputDialog
 from ..widgets.file_picker import FilePickerScreen
 
 log = logging.getLogger(__name__)
+
+STARTING_CHOICES = [(api.RANDOM_LOCATION, "Random (picked when the world is created)")] + \
+    [(name, f"{name}  -  {text}") for name, text in api.STARTING_LOCATIONS]
 
 
 class SavesScreen(Screen):
@@ -112,13 +115,20 @@ class SavesScreen(Screen):
     def _new_game(self) -> None:
         app = self.app
 
+        def located(session: str, location: str | None) -> None:
+            if location is None:
+                return
+            shown = "a random starting area" if location == api.RANDOM_LOCATION else location
+            app.push_screen(
+                ConfirmDialog(f"Create the new world '{session}' ({shown})?\nThe current game is saved first and "
+                              "players are disconnected."),
+                lambda yes: app.run_operation("New game", ops.new_game, app.settings, app.user, session, location)
+                if yes else None)
+
         def named(session: str | None) -> None:
             if session:
-                app.push_screen(
-                    ConfirmDialog(f"Create the new world '{session}'?\nThe current game is saved first and players "
-                                  "are disconnected."),
-                    lambda yes: app.run_operation("New game", ops.new_game, app.settings, app.user, session, "")
-                    if yes else None)
+                app.push_screen(ChoiceDialog("Starting area:", STARTING_CHOICES, selected=api.RANDOM_LOCATION),
+                                lambda location: located(session, location))
 
         app.push_screen(InputDialog("Name of the new world (session):",
                                     validator=lambda v: None if config.is_valid_session_name(v)
